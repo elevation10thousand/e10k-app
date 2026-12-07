@@ -65,12 +65,22 @@
         '<div class="ctime">' + (m.pending ? 'sending\u2026' : esc(timeLabel(m.when)) + (m.status === 'Needs Spencer' ? ' \u00b7 waiting on Spencer' : '')) + '</div></div>';
     });
     if (mine() && waiting()) html += '<div class="cmsg ask-sam"><div class="cfrom">\ud83e\udd16 Sam</div><div class="ctext ask-typing">looking into it\u2026</div></div>';
+    // Hanna 12/07: only jump to the bottom when something new shows up or you're already at the bottom;
+    // the 15 s refresh used to yank you down while reading an older message.
+    var last = arr[arr.length - 1], sig = viewing() + '|' + arr.length + '|' + (last ? last.id + '|' + last.status + '|' + (last.pending ? 1 : 0) : '') + '|' + (mine() && waiting() ? 1 : 0);
+    var prevTop = box.scrollTop, atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60, changed = sig !== Q.drawSig;
+    Q.drawSig = sig;
+    if (html === Q.drawHtml && !changed) { drawRest(); return; }
+    Q.drawHtml = html;
     box.innerHTML = html;
     Array.prototype.forEach.call(box.querySelectorAll('[data-askph]'), function (el) {
       var id = el.getAttribute('data-askph'); if (Q.photos[id] || el.querySelector('img') || /^Q-new/.test(id)) return;
       A.api('ask.photo', {id: id}).then(function (r) { if (r.ok && r.photos[0] && r.photos[0].data) { Q.photos[id] = r.photos[0].data; el.innerHTML = '<img src="' + Q.photos[id] + '">'; } }).catch(function () {});
     });
-    box.scrollTop = box.scrollHeight;
+    box.scrollTop = (changed || atBottom) ? box.scrollHeight : prevTop;
+    drawRest();
+  }
+  function drawRest() {
     var bar = document.getElementById('ask-bar'); if (bar) bar.style.display = mine() ? '' : 'none';
     var ro = document.getElementById('ask-ro'); if (ro) ro.style.display = mine() ? 'none' : 'block';
     var mt = document.getElementById('ask-mtag');
@@ -82,7 +92,7 @@
     if (opt.person !== undefined) Q.view = opt.person === me() ? '' : opt.person;
     if (opt.machine !== undefined) Q.machine = opt.machine;
     var panel = document.getElementById('ask-panel');
-    panel.classList.remove('hidden'); document.body.style.overflow = 'hidden'; Q.open = true;
+    panel.classList.remove('hidden'); document.body.style.overflow = 'hidden'; Q.open = true; Q.drawSig = ''; Q.drawHtml = '';   // opening always starts at the newest message
     try { history.pushState({e10k: 1, tab: A.S.tab, ask: 1}, ''); } catch (e) {}
     draw(); poll(); badge();
     clearInterval(Q.timer); Q.timer = setInterval(poll, waiting() ? 5000 : 15000);
