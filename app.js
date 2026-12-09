@@ -138,7 +138,8 @@
     save(); syncBadge(); flush();
   }
 
-  var RETRYABLE = /lock|timed out|timeout|too many|service|exceeded|try again|in_progress|unknown_action|internal|rate|not_run/i;
+  // No bare "lock"/"rate" (Spencer 12/8): "already_c-lock-ed_in" matched and Will's phone retried a refused clock-in forever.
+  var RETRYABLE = /timed out|timeout|too many|service|exceeded|try again|in_progress|unknown_action|internal|rate limit|ratelimit|not_run/i;
   function isRetry(r) { return !r || r.retry || RETRYABLE.test(String(r.error || '')); }
   function bigJob(j) { var a = j.args || {}, f = a.fields || {}; return !!((f.photos && f.photos.length) || (f.photo && f.photo.data)); }
   function plainErr(e) { return String(e || 'error').replace(/_/g, ' '); }
@@ -194,7 +195,10 @@
           S.queue.splice(S.queue.indexOf(job), 1);
           job.error = (r && r.error) || 'error'; job.when = Date.now();
           S.failed.push(job);
-          toast('Couldn\u2019t save: ' + plainErr(job.error) + ' \u2013 tap the red note at the top');
+          if (job.action === 'time.clockin' && r && r.clock && S.data) {   // still on the clock from earlier: show that one
+            S.data.clock = r.clock; job.error = 'still on the clock from ' + r.clock.date + ' ' + r.clock.start;
+            toast('You\u2019re still on the clock from ' + r.clock.date + ' ' + r.clock.start + ' \u2013 clock that out first, then clock in again', 6000);
+          } else toast('Couldn\u2019t save: ' + plainErr(job.error) + ' \u2013 tap the red note at the top');
         }
       });
     }).catch(function (e) {
@@ -286,9 +290,9 @@
   }
 
   // ---------- helpers ----------
-  function toast(msg) {
+  function toast(msg, ms) {
     var el = $('#toast'); el.textContent = msg; el.classList.remove('hidden');
-    clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.add('hidden'); }, 2600);
+    clearTimeout(toast.t); toast.t = setTimeout(function () { el.classList.add('hidden'); }, ms || 2600);
   }
   function parseD(s) { if (!s) return null; var p = s.split('/'); return p.length === 3 ? new Date(+p[2], +p[0] - 1, +p[1]) : null; }
   function todayStr() { var d = new Date(); return pad(d.getMonth() + 1) + '/' + pad(d.getDate()) + '/' + d.getFullYear(); }
@@ -773,6 +777,7 @@
     if (/^ASKSAM/.test(id)) { if (window.E10K.openAsk) window.E10K.openAsk({person: id.slice(7) || me().name}); return; }
     if (id === 'BRIEFING' || id === 'briefing') return openBriefing();
     if (/^DRAFT/.test(id)) { if (window.E10K.openDrafts) window.E10K.openDrafts(id.slice(6)); return; }   // Sam Drafts (11/23)
+    if (/^CLOCK-/.test(id)) { S.tab = 'hours'; ls.set('tab', S.tab); window.scrollTo(0, 0); return render(); }   // still-on-the-clock alert (12/8)
     var t = findTask(id); if (!t) return;
     var m = me();
     if (isNewFor(t)) { markSeen(t); setTimeout(render, 0); }
