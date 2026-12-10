@@ -114,7 +114,9 @@
       '<h2>' + (FL(m.status) ? FL(m.status).ic + ' ' : '') + esc(m.model) + '</h2>' +
       (FL(m.status) ? '<div class="card' + flagCls(m) + '"><div class="title">' + FL(m.status).ic + ' ' + esc(FL(m.status).label) + '</div>' +
         ((m.issues || []).length ? m.issues.slice().sort(function (a, b) { return RANK[b.level] - RANK[a.level]; }).map(function (i) {
-          return '<div class="sub" style="color:#ddd;margin:3px 0">' + (FL(i.level) ? FL(i.level).ic + ' ' : '') + esc(i.text) + (i.by ? ' <span style="opacity:.7">\u00b7 ' + esc(i.by) + ' ' + esc(i.date) + '</span>' : '') + '</div>'; }).join('')
+          return '<div class="sub" style="color:#ddd;margin:3px 0">' + (FL(i.level) ? FL(i.level).ic + ' ' : '') + esc(i.text) + (i.by ? ' <span style="opacity:.7">\u00b7 ' + esc(i.by) + ' ' + esc(i.date) + '</span>' : '') +
+            (i.status === 'Waiting' ? ' <b style="color:#ffd27a">\u00b7 \ud83d\udce6 waiting on parts</b>' : '') +
+            (A.needPart ? ' <a href="#" style="color:#9fd3ff" data-needpart="' + esc(i.id) + '" data-npm="' + esc(m.key) + '" data-npt="' + esc(i.text) + '">needs a part</a>' : '') + '</div>'; }).join('')
           : String(m.statusNote || '').split(' | ').map(function (n) { return '<div class="sub" style="color:#ddd">' + esc(n) + '</div>'; }).join('')) +
         '<div class="btns">' + ((m.issues || []).length ? '<button class="btn ok" data-eq="issues">\ud83d\udd27 Fix / update problems</button>'
           : '<button class="btn" data-eq="level">Change level</button><button class="btn ok" data-eq="service">\u2705 Back in service</button>') + '</div></div>' : '') +

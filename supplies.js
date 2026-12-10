@@ -70,7 +70,7 @@
     var U = URG[x.urgency] || URG.Low, got = x.status === 'Got it';
     return '<div class="card tap' + (got ? ' done' : '') + '" data-supply="' + esc(x.id) + '" style="cursor:pointer' + (x.urgency === 'Out' && !got ? ';border:2px solid var(--red)' : '') + '">' +
       '<div class="row"><div class="grow"><div class="title">' + (got ? '\u2705 ' : U.ic + ' ') + esc(x.item) + (x.qty ? ' <span class="sub">\u00b7 ' + esc(x.qty) + '</span>' : '') + '</div>' +
-      '<div class="sub">' + esc([x.forWhat ? 'for ' + x.forWhat : '', x.by + ' ' + A.shortD(x.date)].filter(Boolean).join(' \u00b7 ')) + '</div>' +
+      '<div class="sub">' + esc([x.machine ? '\ud83d\udd27 ' + x.machine + (x.partNo ? ' \u00b7 #' + x.partNo : '') : (x.forWhat ? 'for ' + x.forWhat : ''), x.by + ' ' + A.shortD(x.date)].filter(Boolean).join(' \u00b7 ')) + '</div>' +
       (x.best || x.vendor ? '<div class="sub" style="color:var(--green)">Best: ' + esc([x.best, x.vendor].filter(Boolean).join(' at ')) + '</div>' :
         (x.priceCheck ? '<div class="sub">\ud83d\udcb2 ' + esc(fixNl(x.priceCheck).split('\n').filter(function (l) { return /^Best:/.test(l); }).concat(fixNl(x.priceCheck).split('\n'))[0].slice(0, 90)) + '</div>' : '')) +
       '</div><span class="pill' + (x.status === 'Ordered' ? ' prog' : got ? ' done' : '') + '"' + (!got && x.status === 'Needed' ? ' style="color:' + U.color + '"' : '') + '>' +
@@ -126,6 +126,8 @@
     var m = A.me(), U = URG[x.urgency] || URG.Low;
     var html = '<h2>' + esc(x.item) + '</h2>' +
       '<div class="kv">' + esc([x.qty, x.cat, x.forWhat ? 'for ' + x.forWhat : ''].filter(Boolean).join(' \u00b7 ')) + '</div>' +
+      (x.partNo ? '<div class="kv">Part # <b>' + esc(x.partNo) + '</b></div>' : '') +
+      (x.taskId ? '<div class="kv"><a href="#" data-partrepair="' + esc(x.taskId) + '">\ud83d\udd27 Open the repair</a> \u2013 it goes back on ' + esc((A.S.data && (A.S.data.tasks || []).filter(function (t) { return t.id === x.taskId; }).map(function (t) { return t.owner; })[0]) || 'Bob') + '\u2019s list when every part is in</div>' : '') +
       '<div class="kv">' + U.ic + ' ' + esc(U.label) + ' \u00b7 added by <b>' + esc(x.by) + '</b> ' + esc(x.date) + ' \u00b7 <b>' + esc(x.status) + '</b>' +
       (x.gotBy ? ' by ' + esc(x.gotBy) + ' ' + esc(x.gotDate) : '') + '</div>' +
       (x.notes ? '<div class="notes">' + esc(x.notes) + '</div>' : '') +
@@ -152,6 +154,57 @@
       A.closeSheet(); render(true); toast(f.status ? f.status : 'Saved');
     });
   }
+
+  // ---------- needs a part (Spencer 12/10): a part for a repair to-do; the to-do waits until every part is Got it ----------
+  function partsFor(taskId) { return (SUP.items || []).filter(function (x) { return x.taskId === taskId; }); }
+  function needPartForm(taskId, machine, what) {
+    var urg = 'Low';
+    A.sheet('<h2>\ud83d\udce6 Needs a part</h2><div class="kv">' + esc(machine) + (what ? ' \u00b7 ' + esc(what) : '') + '</div>' +
+      '<label>What part?</label><input id="np-item" placeholder="e.g. parking brake cable, left side">' +
+      '<div class="two"><div><label>Part # (if you have it)</label><input id="np-no" placeholder="Optional"></div>' +
+      '<div><label>How many</label><input id="np-qty" placeholder="1"></div></div>' +
+      '<label>How urgent?</label><div class="chips" id="np-urg">' + ['Out', 'Low', 'Soon'].map(function (k) {
+        return '<button class="chip' + (k === 'Low' ? ' on' : '') + '" data-urg="' + k + '">' + URG[k].ic + ' ' + (k === 'Out' ? 'Machine is down' : k === 'Low' ? 'Need it soon' : 'No rush') + '</button>'; }).join('') + '</div>' +
+      '<label>Notes</label><textarea id="np-notes" style="min-height:60px" placeholder="Where to get it, size, photo of the tag in Notes\u2026"></textarea>' +
+      '<div class="sub">It goes on the Supplies list for this machine, the repair waits for it, and Spencer and Hanna get a heads-up to order it. When it\u2019s marked \u2705 Got it, the repair comes back on the list.</div>' +
+      '<div class="btns"><button class="btn" data-act="x">Cancel</button><button class="btn primary" data-act="save">Add the part</button></div>',
+      function (act) {
+        if (act !== 'save') return A.closeSheet();
+        var f = {item: $('#np-item').value.trim(), partNo: $('#np-no').value.trim(), qty: $('#np-qty').value.trim(), urgency: urg,
+          notes: $('#np-notes').value.trim(), taskId: taskId, machine: machine, cat: 'Filters & Parts', clientId: A.uid()};
+        if (!f.item) return toast('What part?');
+        SUP.items = (SUP.items || []).concat([{id: 'S-' + f.clientId.slice(0, 8), date: A.todayStr(), item: f.item, qty: f.qty, cat: f.cat, forWhat: machine,
+          urgency: urg, by: A.me().name, status: 'Needed', notes: f.notes, machine: machine, taskId: taskId, partNo: f.partNo}]);
+        ls.set('supplies', SUP.items);
+        var t = A.S.data && (A.S.data.tasks || []).filter(function (x) { return x.id === taskId; })[0];
+        if (t) { t.status = 'Waiting'; t.notes = (t.notes ? t.notes + ' | ' : '') + A.todayStr() + ' ' + A.me().name + ': waiting on parts - ' + f.item; A.save(); }
+        A.enqueue('supplies.add', {fields: f});
+        A.closeSheet(); A.render(); toast('Part added \u2013 Spencer and Hanna get a heads-up to order it');
+      });
+    $('#np-urg').onclick = function (e) {
+      var b = e.target.closest('[data-urg]'); if (!b) return; e.stopPropagation(); urg = b.getAttribute('data-urg');
+      Array.prototype.forEach.call(document.querySelectorAll('#np-urg .chip'), function (x) { x.classList.toggle('on', x === b); });
+    };
+  }
+  A.needPart = needPartForm;
+  // hooked after every script has loaded: leads.js replaces A.taskExtra without chaining, and it loads after this file
+  function partsExtra(prevExtra) { return function (t) {
+    var h = prevExtra ? prevExtra(t) : '';
+    if (t.phase !== 'Equipment Repair' || t.status === 'Done') return h;
+    if (!SUP.items && navigator.onLine) load();
+    var parts = partsFor(t.id);
+    return (parts.length ? '<h3>Parts</h3>' + parts.map(function (x) {
+        return '<div class="sub" style="margin:3px 0">' + (x.status === 'Got it' ? '\u2705 ' : x.status === 'Ordered' ? '\ud83d\ude9a ' : '\ud83d\udce6 ') + esc(x.item) +
+          (x.partNo ? ' \u00b7 #' + esc(x.partNo) : '') + ' \u00b7 <b>' + esc(x.status) + '</b></div>'; }).join('') : '') +
+      '<div class="btns"><button class="btn" data-needpart="' + esc(t.id) + '" data-npm="' + esc(t.area || '') + '" data-npt="' + esc(String(t.task || '').replace(/^(Fix|Keep an eye on) [^:]+: /, '')) + '" style="width:100%">\ud83d\udce6 Needs a part</button></div>' + (h || '');
+  }; }
+  document.addEventListener('DOMContentLoaded', function () { A.taskExtra = partsExtra(A.taskExtra); });
+  document.addEventListener('click', function (e) {
+    var np = e.target.closest('[data-needpart]');
+    if (np) { e.preventDefault(); e.stopPropagation(); return needPartForm(np.getAttribute('data-needpart'), np.getAttribute('data-npm') || '', np.getAttribute('data-npt') || ''); }
+    var pr = e.target.closest('[data-partrepair]');
+    if (pr) { e.preventDefault(); e.stopPropagation(); A.closeSheet(); return A.openTask(pr.getAttribute('data-partrepair')); }
+  }, true);
 
   // ---------- used from shop ----------
   function shopCard(x) {
