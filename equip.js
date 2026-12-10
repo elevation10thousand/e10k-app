@@ -113,10 +113,15 @@
     var html = '<button class="chip" data-eq="back">\u2190 All equipment</button>' +
       '<h2>' + (FL(m.status) ? FL(m.status).ic + ' ' : '') + esc(m.model) + '</h2>' +
       (FL(m.status) ? '<div class="card' + flagCls(m) + '"><div class="title">' + FL(m.status).ic + ' ' + esc(FL(m.status).label) + '</div>' +
-        ((m.issues || []).length ? m.issues.slice().sort(function (a, b) { return RANK[b.level] - RANK[a.level]; }).map(function (i) {
-          return '<div class="sub" style="color:#ddd;margin:3px 0">' + (FL(i.level) ? FL(i.level).ic + ' ' : '') + esc(i.text) + (i.by ? ' <span style="opacity:.7">\u00b7 ' + esc(i.by) + ' ' + esc(i.date) + '</span>' : '') +
-            (i.status === 'Waiting' ? ' <b style="color:#ffd27a">\u00b7 \ud83d\udce6 waiting on parts</b>' : '') +
-            (A.needPart ? ' <a href="#" style="color:#9fd3ff" data-needpart="' + esc(i.id) + '" data-npm="' + esc(m.key) + '" data-npt="' + esc(i.text) + '">needs a part</a>' : '') + '</div>'; }).join('')
+        ((m.issues || []).length ? '<div style="margin:8px 0 2px">' + m.issues.slice().sort(function (a, b) { return RANK[b.level] - RANK[a.level]; }).map(function (i, n) {
+          // Spencer 12/10: one problem per line, as a list; tap the line to open Bob's repair to-do
+          return '<div class="row" style="align-items:center;gap:10px;padding:10px 0;' + (n ? 'border-top:1px solid #ffffff22' : '') + '">' +
+            '<div class="grow" data-eqissue="' + esc(i.id) + '" style="cursor:pointer">' +
+            '<div style="color:#fff;font-weight:600">' + (FL(i.level) ? FL(i.level).ic + ' ' : '') + esc(i.text) + '</div>' +
+            '<div class="sub" style="color:#ccc">' + esc([i.by, i.date].filter(Boolean).join(' ')) +
+            (i.status === 'Waiting' ? ' <b style="color:#ffd27a">\u00b7 \ud83d\udce6 waiting on parts</b>' : '') + '</div></div>' +
+            (A.needPart ? '<button class="btn" style="flex:none;width:auto;padding:8px 12px;font-size:14px;margin:0" data-needpart="' + esc(i.id) + '" data-npm="' + esc(m.key) + '" data-npt="' + esc(i.text) + '">\ud83d\udce6 Part</button>' : '') +
+            '</div>'; }).join('') + '</div>'
           : String(m.statusNote || '').split(' | ').map(function (n) { return '<div class="sub" style="color:#ddd">' + esc(n) + '</div>'; }).join('')) +
         '<div class="btns">' + ((m.issues || []).length ? '<button class="btn ok" data-eq="issues">\ud83d\udd27 Fix / update problems</button>'
           : '<button class="btn" data-eq="level">Change level</button><button class="btn ok" data-eq="service">\u2705 Back in service</button>') + '</div></div>' : '') +
@@ -133,7 +138,7 @@
         return '<button class="btn" data-ml="start" data-mach="' + esc(m.key) + '" style="width:100%;margin:6px 0">\u2699 Start machine hours</button>';
       })() +
       '<div class="btns"><button class="btn primary" data-eq="hours">Update hours</button><button class="btn" data-eq="check">Pre-start check</button></div>' +
-      '<div class="btns"><button class="btn ok" data-eq="log">Log service / repair</button><button class="btn" data-eq="problem">Report problem</button></div>' +
+      '<div class="btns"><button class="btn ok" data-eq="log">Log service / repair</button><button class="btn" data-eq="problem" style="background:var(--red);border-color:var(--red);color:#fff">Report problem</button></div>' +
       '<div class="btns">' + (A.fuelUp ? '<button class="btn" data-eq="fuel">\u26fd Fuel up</button>' : '') +
         (A.openAsk ? '<button class="btn" data-eq="ask">\ud83e\udd16 Ask Sam about this machine</button>' : '') + '</div>';
     html += '<h3>Service schedule</h3>';
@@ -185,12 +190,50 @@
       if (x.kind === 'check') return '<div class="card"><div class="title">' + esc(x.date) + ' \u00b7 Pre-start: ' + esc(x.result) + '</div>' +
         '<div class="sub">' + esc([x.by, x.hours ? fmtH(x.hours) + ' hrs' : ''].filter(Boolean).join(' \u00b7 ')) + '</div>' +
         (x.problems ? '<div class="sub">' + esc(x.problems) + '</div>' : '') + '</div>';
-      return '<div class="card"><div class="title">' + esc(x.date) + ' \u00b7 ' + esc(x.type) + (x.intervals ? ' (' + esc(x.intervals) + ')' : '') + '</div>' +
+      return '<div class="card"' + (A.me().owner ? ' data-eqlog="' + esc(x.id) + '"' : '') + '><div class="title">' + esc(x.date) + ' \u00b7 ' + esc(x.type) + (x.intervals ? ' (' + esc(x.intervals) + ')' : '') + '</div>' +
         '<div class="sub">' + esc([x.by, x.hours ? fmtH(x.hours) + ' hrs' : '', x.labor ? x.labor + ' hrs labor' : '', x.cost ? '$' + x.cost : ''].filter(Boolean).join(' \u00b7 ')) + '</div>' +
         (x.what ? '<div class="notes">' + esc(x.what) + (x.parts ? '\nParts: ' + esc(x.parts) : '') + '</div>' : '') +
         (x.photos ? '<div class="sub">' + x.photos + ' photo' + (x.photos > 1 ? 's' : '') + '</div>' : '') + '</div>';
     }).join('');
   }
+
+  document.addEventListener('click', function (e) {
+    var iss = A.S.tab === 'equip' && e.target.closest && e.target.closest('[data-eqissue]');
+    if (iss) { e.preventDefault(); A.openTask(iss.getAttribute('data-eqissue')); }
+  });
+
+  // ---------- owners: press and hold a history entry to delete it (Spencer 12/10: "put it in as a mistake") ----------
+  function logDeleteSheet(id) {
+    var key = EQ.open, h = EQ.hist[key]; if (!h) return;
+    var x = (h.history || []).filter(function (y) { return y.kind === 'log' && y.id === id; })[0]; if (!x) return;
+    var prob = x.type === 'Problem report', rep = prob && /Repair task (C-\d+)/.exec(x.notes || '');
+    A.sheet('<h2>Delete this entry?</h2><div class="kv">' + esc(x.date) + ' \u00b7 ' + esc(x.type) + '</div>' +
+      (x.what ? '<div class="notes">' + esc(x.what) + '</div>' : '') +
+      (rep ? '<div class="sub">Bob\u2019s to-do for this problem gets closed too, and the machine\u2019s level goes back to match what\u2019s still open.</div>' : '') +
+      (x.intervals ? '<div class="sub">The service countdown it reset stays reset \u2013 log the service again if it was really done.</div>' : '') +
+      '<div class="btns"><button class="btn" data-act="x">Cancel</button><button class="btn" data-act="del" style="background:var(--red);color:#fff">Delete</button></div>',
+      function (act) {
+        if (act !== 'del') return A.closeSheet();
+        h.history = h.history.filter(function (y) { return y !== x; });
+        A.enqueue('equip.logDelete', {fields: {id: id}});
+        after(rep ? 'Deleted \u2013 Bob\u2019s to-do closed' : 'Deleted');
+      });
+  }
+  var LPE = {t: 0, at: 0};
+  function holdLog(e) { return A.S.tab === 'equip' && EQ.open && A.me().owner && e.target.closest && e.target.closest('[data-eqlog]'); }
+  function holdIt(el) {
+    if (Date.now() - LPE.at < 800) return; LPE.at = Date.now();
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
+    logDeleteSheet(el.getAttribute('data-eqlog'));
+  }
+  document.addEventListener('touchstart', function (e) {
+    var el = holdLog(e); clearTimeout(LPE.t); if (!el) return;
+    var p = e.touches[0]; LPE.x = p.clientX; LPE.y = p.clientY;
+    LPE.t = setTimeout(function () { holdIt(el); }, 550);
+  }, {passive: true});
+  document.addEventListener('touchmove', function (e) { var p = e.touches[0]; if (Math.abs(p.clientX - LPE.x) > 10 || Math.abs(p.clientY - LPE.y) > 10) clearTimeout(LPE.t); }, {passive: true});
+  document.addEventListener('touchend', function () { clearTimeout(LPE.t); }, {passive: true});
+  document.addEventListener('contextmenu', function (e) { var el = holdLog(e); if (!el) return; e.preventDefault(); clearTimeout(LPE.t); holdIt(el); });
 
   // ---------- forms ----------
   function photoInput(id) { return '<label>Photos</label><input type="file" id="' + id + '" accept="image/*" multiple><div class="photos" id="' + id + '-prev"></div>'; }
