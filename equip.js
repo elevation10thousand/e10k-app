@@ -210,6 +210,10 @@
     if (!r) return '<div class="empty" style="padding:14px">Loading\u2026</div>';
     if (!r.history.length) return '<div class="empty" style="padding:14px">Nothing logged yet.</div>';
     return r.history.map(function (x) {
+      if (x.kind === 'part') return '<div class="card"><div class="title">' + esc(x.date) + ' \u00b7 \ud83e\uddfe Part bought</div>' +   // Spencer 12/13
+        '<div class="sub">' + esc(x.vendor || '') + (x.cost ? ' \u00b7 $' + esc(x.cost) : '') +
+        (x.link ? ' \u00b7 <a href="' + esc(x.link) + '" target="_blank" rel="noopener" style="color:#9fd3ff">receipt</a>' : '') + '</div>' +
+        (x.what ? '<div class="notes">' + esc(x.what) + '</div>' : '') + '</div>';
       if (x.kind === 'hours') return '<div class="card"><div class="title">' + esc(x.date) + ' \u00b7 \ud83d\udd27 Repair work</div>' +
         '<div class="sub">' + esc(x.by) + ' \u00b7 ' + (Math.round(x.labor * 100) / 100) + ' hrs</div>' + (x.what ? '<div class="notes">' + esc(x.what) + '</div>' : '') + '</div>';
       if (x.kind === 'check') return '<div class="card"><div class="title">' + esc(x.date) + ' \u00b7 Pre-start: ' + esc(x.result) + '</div>' +
