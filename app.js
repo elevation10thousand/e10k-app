@@ -300,6 +300,19 @@
   function shortD(s) { var d = parseD(s); return d ? (d.getMonth() + 1) + '/' + d.getDate() : ''; }
   function isoToUs(v) { if (!v) return ''; var p = v.split('-'); return p[1] + '/' + p[2] + '/' + p[0]; }
   function usToIso(v) { var d = parseD(v); return d ? d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) : ''; }
+  // Spencer 12/13: words in the hours note that mean fixing a machine
+  var asked = false;
+  var FIX_WORDS = /\b(fix|fixed|fixing|repair|repaired|replace|replaced|hose|leak|take apart|took apart|tear down|wash|washed|service|serviced|change|changed|tire|install|installed|block heater|grease|weld|welded|broke|broken|starter|battery|seal|swivel|tracks?|filter|oil)\b/i;
+  var MACH_WORDS = [[/\bbob ?cat\b|\bmini ?ex/i, 'Bobcat Excavator'], [/\bskid ?steer\b|\bskidsteer\b|\b287/i, 'CAT 287C'], [/\bhaul truck\b|\bhall truck\b|\bvolvo\b|\ba35\b/i, 'Volvo A35'],
+    [/\bdozer\b|\bd6/i, 'CAT D6N'], [/\b330\b|\b3:30\b/i, '330BL'], [/\bpc ?78\b/i, 'PC78'], [/\bpc ?88\b/i, 'PC88'], [/\bloader\b|\b950/i, 'CAT 950G'], [/\b908/i, 'CAT 908M'],
+    [/\bgodwin\b|\bpump\b/i, 'Godwin Pump'], [/\bf ?700\b|\bdump truck\b/i, 'Ford F700'], [/\bbomag\b|\bcompactor\b|\broller\b/i, 'Bomag Compactor'], [/\bkubota\b/i, 'Kubota']];
+  function fixGuess(text) {
+    if (!FIX_WORDS.test(text || '')) return '';
+    var have = (S.data.machines || []).map(function (x) { return x.name; }), best = '', at = 1e9;
+    MACH_WORDS.forEach(function (w) { var i = String(text).search(w[0]); if (i >= 0 && i < at && have.indexOf(w[1]) >= 0) { at = i; best = w[1]; } });
+    return best;
+  }
+
   function to24(v) { var m = String(v || '').match(/(\d{1,2}):(\d{2})\s*([AP]M)?/i); if (!m) return ''; var h = +m[1] % 12;
     if (m[3] && m[3].toUpperCase() === 'PM') h += 12; if (!m[3]) h = +m[1]; return pad(h) + ':' + m[2]; }
   function nowHM() { var d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
@@ -1080,8 +1093,11 @@
       '<div id="h-catw"></div>' +
       '<div class="two"><div><label>Start</label><input type="time" id="h-start" value="' + (pre ? pre.start : '07:00') + '"></div>' +
       '<div><label>End</label><input type="time" id="h-end" value="' + (pre ? pre.end : '') + '"></div></div>' +
-      '<div id="h-wow" style="display:none"><label>Fixing a machine? <span class="sub">(optional)</span></label><select id="h-wo"><option value="">No</option>' +
-        (S.data.machines || []).map(function (x) { return '<option>' + esc(x.name) + '</option>'; }).join('') + '</select></div>' +
+      '<div id="h-wow"><label>Fixing a machine? <span class="sub">(optional)</span></label><select id="h-wo"><option value="">No</option>' +
+        (S.data.machines || []).map(function (x) { return '<option>' + esc(x.name) + '</option>'; }).join('') + '</select>' +
+        // Spencer 12/10 + 12/13: only the repair hours count on the machine (any job, Shop / Yard too)
+        '<div id="h-wohw" style="display:none"><label>How many of these hours were the repair? <span class="sub">(blank = all of them)</span></label>' +
+        '<input id="h-woh" type="number" inputmode="decimal" step="0.25" min="0" placeholder="e.g. 3"><div class="sub" id="h-wohs"></div></div></div>' +
       '<div class="sub" style="margin-top:8px">Machine hours go on the Equipment tab (Start / Close out).</div>' +
       '<label>What you did</label><textarea id="h-work" placeholder="Type, or tap 🎤 to talk"></textarea>' +
       '<div class="btns"><button class="btn" data-act="x">Cancel</button><button class="btn primary" data-act="save">Save</button></div>';
@@ -1091,9 +1107,15 @@
         work: $('#h-work').value.trim(), machines: []};
       if (m.owner && $('#h-person')) f.person = $('#h-person').value;   // no Who picker on clock-out
       if (!f.job) return toast('Pick the job');
-      if (f.job === 'Shop / Yard' && $('#h-wo') && $('#h-wo').value) f.workedOn = $('#h-wo').value;
-      var ce = $('#h-cat');
-      if (ce) { if (!ce.value) { ce.focus(); return toast('Pick what part of the job you worked on'); } f.category = ce.value; ls.set('lastCat:' + f.job, ce.value); }
+      if ($('#h-wo') && $('#h-wo').value) {
+        f.workedOn = $('#h-wo').value;
+        if ($('#h-woh').value.trim()) {
+          var fh = +$('#h-woh').value; if (!(fh > 0)) { $('#h-woh').focus(); return toast('Repair hours must be a number'); }
+          f.fixHrs = fh;
+        }
+      }
+      var ce = $('#h-cat'), allFix = f.workedOn && f.job !== 'Shop / Yard' && !f.fixHrs;   // all hours were the repair: no job part
+      if (ce && !allFix) { if (!ce.value) { ce.focus(); return toast('Pick what part of the job you worked on'); } f.category = ce.value; ls.set('lastCat:' + f.job, ce.value); }
       var se = $('#h-sec');
       if (se) {
         if (!se.value) { se.focus(); return toast('Pick which part of the job (or Not sure)'); }
@@ -1123,6 +1145,16 @@
         f.machines.push(x);
       }
       if (!f.work) return toast('Say what you did');
+      if (!f.workedOn && !asked && $('#h-wo')) {   // Spencer 12/13: note names a machine they fixed, but none picked
+        var mm = fixGuess(f.work);
+        if (mm) {
+          asked = true;
+          if (confirm('Were you fixing the ' + mm + '?\n\nOK = yes, Cancel = no')) {
+            $('#h-wo').value = mm; S.drawWo(); $('#h-wohw').scrollIntoView({block: 'center'}); $('#h-woh').focus();
+            return toast('How many hours on the ' + mm + '? Blank = all of them. Then Save.', 6000);
+          }
+        }
+      }
       var t0 = to24(f.start).split(':'), t1 = to24(f.end).split(':');
       var span = ((+t1[0] * 60 + +t1[1]) - (+t0[0] * 60 + +t0[1]) + 1440) % 1440 / 60;
       var onM = f.machines.reduce(function (a, x) { var v = x.meterEnd && x.meterStart ? x.meterEnd - x.meterStart : (+x.hours || 0); return a + (v > 0 ? v : 0); }, 0);
@@ -1175,8 +1207,12 @@
       w.innerHTML = cats && cats.length ? '<label>What part of the job?</label><select id="h-cat">' + options(cats, ls.get('lastCat:' + jn, ''), true) + '</select>' : '';
     }
     $('#h-job').addEventListener('change', drawCat); drawCat();
-    var drawWo = function () { var w = $('#h-wow'); if (w) w.style.display = $('#h-job').value === 'Shop / Yard' ? 'block' : 'none'; };
-    $('#h-job').addEventListener('change', drawWo); drawWo();
+    var drawWo = function () {
+      var w = $('#h-wohw'); if (!w) return; w.style.display = $('#h-wo').value && $('#h-job').value ? 'block' : 'none';
+      $('#h-wohs').textContent = $('#h-job').value === 'Shop / Yard' ? 'Only those hours count on that machine; the rest stays shop time.' : 'Those hours move to Shop / Yard on that machine, not this job.';
+    };
+    asked = false; S.drawWo = drawWo;
+    $('#h-job').addEventListener('change', drawWo); $('#h-wo').addEventListener('change', drawWo); drawWo();
   }
 
   // Spencer 11/18: machine hours only on the Equipment tab. After hours are saved, check the machine side:

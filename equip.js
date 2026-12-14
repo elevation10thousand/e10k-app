@@ -187,6 +187,8 @@
     if (!r) return '<div class="empty" style="padding:14px">Loading\u2026</div>';
     if (!r.history.length) return '<div class="empty" style="padding:14px">Nothing logged yet.</div>';
     return r.history.map(function (x) {
+      if (x.kind === 'hours') return '<div class="card"><div class="title">' + esc(x.date) + ' \u00b7 \ud83d\udd27 Repair work</div>' +
+        '<div class="sub">' + esc(x.by) + ' \u00b7 ' + (Math.round(x.labor * 100) / 100) + ' hrs</div>' + (x.what ? '<div class="notes">' + esc(x.what) + '</div>' : '') + '</div>';
       if (x.kind === 'check') return '<div class="card"><div class="title">' + esc(x.date) + ' \u00b7 Pre-start: ' + esc(x.result) + '</div>' +
         '<div class="sub">' + esc([x.by, x.hours ? fmtH(x.hours) + ' hrs' : ''].filter(Boolean).join(' \u00b7 ')) + '</div>' +
         (x.problems ? '<div class="sub">' + esc(x.problems) + '</div>' : '') + '</div>';
@@ -355,7 +357,11 @@
           OPTS.map(function (o) { return '<button class="chip' + (o[0] === i.level ? ' on' : '') + '" data-opt="' + o[0] + '">' + o[1] + ' ' + o[2] + '</button>'; }).join('') + '</div></div>';
       }).join('') +
       '<div id="is-sum" class="card" style="margin-top:8px"></div>' +
-      '<label>What was done? <span class="sub">(needed if anything is fixed)</span></label><textarea id="is-n" placeholder="Tap the mic: Will aired up the back left tire"></textarea>' + hoursField(m, 'is-h') +
+      '<label>What was done? <span class="sub">(needed if anything is fixed)</span></label><textarea id="is-n" placeholder="Tap the mic: Will aired up the back left tire"></textarea>' +
+      // Spencer 12/10: what the fix cost, so it shows on the machine (receipts tagged to the machine count already)
+      '<div class="two"><div><label>Parts $ <span class="sub">(no receipt)</span></label><input id="is-pc" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0"></div>' +
+      '<div><label>Hours on it</label><input id="is-lh" type="number" inputmode="decimal" step="0.25" min="0" placeholder="0"></div></div>' +
+      '<div class="sub">If you turned in a receipt for the part, leave Parts $ blank. Hours already clocked to Shop / Yard on this machine count on their own.</div>' + hoursField(m, 'is-h') +
       '<div class="btns"><button class="btn" data-act="x">Cancel</button><button class="btn ok" data-act="save" id="is-save">Save</button></div>';
     function result() {
       var lv = 'In Service';
@@ -375,7 +381,9 @@
       var note = $('#is-n').value.trim(), hv = $('#is-h').value.trim();
       if (!changes.length && !hv) return A.closeSheet();
       if (changes.some(function (c) { return c.action === 'fixed'; }) && !note) { $('#is-n').focus(); return toast('Say what was done'); }
-      A.enqueue('equip.issues', {fields: {machine: m.key, issues: changes, note: note, hours: hv, clientId: A.uid()}});
+      var pc = $('#is-pc').value.trim(), lh = $('#is-lh').value.trim();
+      if ((pc && !(+pc >= 0)) || (lh && !(+lh >= 0))) return toast('Parts $ and hours must be numbers');
+      A.enqueue('equip.issues', {fields: {machine: m.key, issues: changes, note: note, hours: hv, partsCost: pc, laborHrs: lh, clientId: A.uid()}});
       var lv = result();
       m.issues = issues.filter(function (i) { return pick[i.id] !== 'fixed'; }).map(function (i) { i.level = pick[i.id]; return i; });
       m.status = lv; m.statusNote = m.issues.map(function (i) { return (i.by ? i.by + ' ' : '') + i.date + ': ' + i.text; }).join(' | ');
