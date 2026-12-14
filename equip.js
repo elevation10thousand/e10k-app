@@ -177,11 +177,34 @@
     var c = r.costs;
     if (!c.years.length) return '<div class="empty" style="padding:14px">No parts or labor logged yet.</div>';
     return '<div class="card">' + c.years.map(function (y) {
-      return '<div class="row" style="margin:4px 0"><div class="grow"><b>' + esc(y.year) + '</b> <span class="sub">' + y.services + ' service' + (y.services === 1 ? '' : 's') +
+      return '<div class="row" style="margin:4px 0' + (y.items ? ';cursor:pointer" data-costyr="' + esc(y.year) : '') + '"><div class="grow"><b>' + esc(y.year) + '</b> <span class="sub">' + y.services + ' service' + (y.services === 1 ? '' : 's') +
         ', ' + y.repairs + ' repair' + (y.repairs === 1 ? '' : 's') + '</span><div class="sub">Parts ' + money(y.parts) + ' \u00b7 Labor ' +
-        (Math.round(y.laborHrs * 10) / 10) + ' hrs (' + money(y.laborCost) + ')</div></div><span class="pill">' + money(y.total) + '</span></div>';
+        (Math.round(y.laborHrs * 10) / 10) + ' hrs (' + money(y.laborCost) + ')' + (y.items ? ' \u00b7 <span style="color:#9fd3ff">tap for details</span>' : '') +
+        '</div></div><span class="pill">' + money(y.total) + '</span></div>';
     }).join('') + (c.years.length > 1 ? '<div class="kv" style="margin-top:8px">All years: <b>' + money(c.lifetime.total) + '</b></div>' : '') + '</div>';
   }
+
+  // Spencer 12/13: tap a year in the cost box to see what makes up the parts and labor
+  function money2(n) { return '$' + (Math.round((n || 0) * 100) / 100).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}); }
+  function costDetail(y) {
+    var hrs = function (n) { return Math.round(n * 100) / 100; };
+    A.sheet('<h2>' + esc(EQ.open) + ' \u00b7 ' + esc(y.year) + '</h2>' +
+      '<h3>Parts &amp; other \u2013 ' + money2(y.parts) + '</h3>' +
+      (y.items.length ? y.items.map(function (x) {
+        return '<div class="row" style="padding:8px 0;border-top:1px solid #ffffff22"><div class="grow"><div>' + esc(x.what) + '</div>' +
+          '<div class="sub">' + esc([x.date, x.who].filter(Boolean).join(' \u00b7 ')) + (x.link ? ' \u00b7 <a href="' + esc(x.link) + '" target="_blank" rel="noopener" style="color:#9fd3ff">receipt</a>' : '') + '</div></div>' +
+          '<b style="flex:none">' + money2(x.amount) + '</b></div>'; }).join('') : '<div class="sub">None</div>') +
+      '<h3 style="margin-top:14px">Labor \u2013 ' + hrs(y.laborHrs) + ' hrs \u00b7 ' + money2(y.laborCost) + '</h3>' +
+      (y.labor.length ? y.labor.map(function (x) {
+        return '<div class="row" style="padding:8px 0;border-top:1px solid #ffffff22"><div class="grow">' + esc(x.date) + ' \u00b7 ' + esc(x.who) + ' \u00b7 ' + hrs(x.hrs) + ' hrs</div>' +
+          '<b style="flex:none">' + money2(x.cost) + '</b></div>'; }).join('') : '<div class="sub">None</div>') +
+      '<div class="btns"><button class="btn" data-act="x">Close</button></div>', function () { A.closeSheet(); });
+  }
+  document.addEventListener('click', function (e) {
+    var el = A.S.tab === 'equip' && e.target.closest && e.target.closest('[data-costyr]'); if (!el) return;
+    var h = EQ.hist[EQ.open], y = h && h.costs && h.costs.years.filter(function (x) { return x.year === el.getAttribute('data-costyr'); })[0];
+    if (y && y.items) costDetail(y);
+  });
 
   function histHtml(r) {
     if (!r) return '<div class="empty" style="padding:14px">Loading\u2026</div>';
