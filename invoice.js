@@ -111,10 +111,21 @@
         // ---------- rows: wrap descriptions, then split across pages ----------
         var items = shownLines(inv).slice();
         if (t.feePct) items.push({desc: (inv.feeLabel || 'Builder Fee') + ' (' + qty(t.feePct) + '%)', amount: t.fee});
-        var DS = 8.5, rows = items.map(function (l) {
-          var d = wrap(F, DS, clean(l.desc), C1 - L - 8);
-          return {l: l, desc: d, h: Math.max(MIN_ROW, 10 * d.length + 10)};
-        });
+        // Hanna 12/15: fit on one sheet when it's close. Try the normal size first, then tighter rows / smaller text
+        // (never below 7 pt); if it still won't fit, use the normal size across pages.
+        var FITS = [{ds: 8.5, lh: 10, pad: 10, min: MIN_ROW}, {ds: 8, lh: 9.5, pad: 8, min: 17}, {ds: 7.5, lh: 9, pad: 7, min: 15}, {ds: 7, lh: 8.5, pad: 6, min: 14}];
+        function makeRows(z) {
+          return items.map(function (l) {
+            var d = wrap(F, z.ds, clean(l.desc), C1 - L - 8);
+            return {l: l, desc: d, h: Math.max(z.min, z.lh * d.length + z.pad)};
+          });
+        }
+        var Z = FITS[0], rows = makeRows(Z);
+        for (var zi = 0; zi < FITS.length; zi++) {
+          var tryRows = makeRows(FITS[zi]);
+          if (tryRows.reduce(function (a, r) { return a + r.h; }, 0) <= TABLE_BOTTOM - TABLE_TOP) { Z = FITS[zi]; rows = tryRows; break; }
+        }
+        var DS = Z.ds, LH = Z.lh, PADB = Math.round(Z.pad * 0.6), MINR = Z.min;
 
         function firstPageHeader() {
           if (logo) {
@@ -148,12 +159,12 @@
           return top + 10;
         }
         function drawRow(r, top) {
-          var bot = top + r.h, base = bot - 6 - 10 * (r.desc.length - 1);
-          r.desc.forEach(function (s, i) { text(s, L + 2, base + i * 10, F, DS); });
+          var bot = top + r.h, base = bot - PADB - LH * (r.desc.length - 1);
+          r.desc.forEach(function (s, i) { text(s, L + 2, base + i * LH, F, DS); });
           var hrs = num(r.l.hours), rate = num(r.l.rate), amt = num(r.l.amount);
-          if (hrs !== null) textR(qty(hrs), C2 - 4, bot - 6, F, DS);
-          if (rate !== null) textR('$' + money(rate), C3 - 4, bot - 6, F, DS);
-          if (amt !== null) { text('$', C3 + 4, bot - 6, F, DS); textR(money(amt), R - 5, bot - 6, F, DS); }
+          if (hrs !== null) textR(qty(hrs), C2 - 4, bot - PADB, F, DS);
+          if (rate !== null) textR('$' + money(rate), C3 - 4, bot - PADB, F, DS);
+          if (amt !== null) { text('$', C3 + 4, bot - PADB, F, DS); textR(money(amt), R - 5, bot - PADB, F, DS); }
           return bot;
         }
         function gridFor(top, bot, lines) {
@@ -172,11 +183,16 @@
           var remainingH = rows.slice(i).reduce(function (a, r) { return a + r.h; }, 0);
           var lastPage = cur + remainingH <= TABLE_BOTTOM;
           var limit = lastPage ? TABLE_BOTTOM : H - 50;
-          while (i < rows.length && cur + rows[i].h <= limit) { cur = drawRow(rows[i], cur); bottoms.push(cur); i++; }
+          // how many rows fit here; if that's all of them but they run past the totals area, hold the last one back
+          // so the totals page never has only the totals on it (Hanna 12/15)
+          var fitN = 0, acc = cur;
+          while (i + fitN < rows.length && acc + rows[i + fitN].h <= limit) { acc += rows[i + fitN].h; fitN++; }
+          if (!lastPage && i + fitN === rows.length && fitN > 1) fitN--;
+          for (var k = 0; k < fitN; k++) { cur = drawRow(rows[i], cur); bottoms.push(cur); i++; }
           if (i < rows.length && !bottoms.length) { cur = drawRow(rows[i], cur); bottoms.push(cur); i++; }   // giant row
           if (i < rows.length || cur > TABLE_BOTTOM) { gridFor(start, cur, bottoms); continue; }
           // last page: blank ruled rows down to the totals, like the sheet
-          while (cur + MIN_ROW <= TABLE_BOTTOM + 0.5) { cur += MIN_ROW; bottoms.push(cur); }
+          while (cur + MINR <= TABLE_BOTTOM + 0.5) { cur += MINR; bottoms.push(cur); }
           gridFor(start, cur, bottoms);
           totalsBlock(cur);
           break;
