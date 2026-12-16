@@ -232,7 +232,7 @@
     }
   }
 
-  var JOB_NAMES = {'rem.set': 'Reminder', 'rem.act': 'Reminder', 'meet.create': 'Meeting', 'task.update': 'Task change', 'task.create': 'New task', 'task.assign': 'Assign', 'time.create': 'Hours', 'time.clockin': 'Clock in',
+  var JOB_NAMES = {'rem.set': 'Reminder', 'rem.act': 'Reminder', 'meet.create': 'Meeting', 'task.update': 'Task change', 'task.create': 'New task', 'task.assign': 'Assign', 'time.create': 'Hours', 'time.day': 'Hours', 'time.clockin': 'Clock in',
     'time.clockout': 'Clock out', 'walk.create': 'Walkthrough', 'equip.check': 'Pre-start check', 'equip.problem': 'Problem report', 'equip.log': 'Service log',
     'equip.hours': 'Hours update', 'equip.service': 'Back in service', 'equip.flag': 'Level change', 'supplies.add': 'Supplies item', 'supplies.update': 'Supplies change',
     'shop.add': 'Shop part', 'shop.decide': 'Shop part decision', 'receipt.add': 'Receipt', 'chat.send': 'Message', 'task.followup': 'Follow-up', 'sam.ask': 'Note to Sam', 'ask.send': 'Question for Sam',
@@ -1009,7 +1009,9 @@
     if (!list.length) html += '<div class="empty">No hours logged in the last 3 weeks.</div>';
     var last = '';
     list.forEach(function (h) {
-      if (h.date !== last) { html += '<h3>' + esc(h.date) + '</h3>'; last = h.date; }
+      if (h.date !== last) {   // Spencer 12/15: the guys fix their own last few days (paid / billed days are refused by the server)
+        var dd = parseD(h.date), fixable = !me().owner && window.E10K.dayForm && dd && Date.now() - dd.getTime() < 4 * 864e5 && !list.some(function (x) { return x.date === h.date && x.pending; });
+        html += '<h3>' + esc(h.date) + (fixable ? ' <a href="#" data-dayfix="' + esc(h.date) + '" style="color:#9fd3ff;font-size:14px;font-weight:400;margin-left:8px">Fix this day</a>' : '') + '</h3>'; last = h.date; }
       html += '<div class="card"><div class="row"><div class="grow"><div class="title">' + esc(h.job) + '</div>' +
         '<div class="sub">' + esc((me().owner ? h.person + ' \u00b7 ' : '') + h.start + ' \u2013 ' + h.end) + (h.total ? ' (' + esc(h.total) + ' hrs)' : '') + '</div>' +
         (h.machines || (h.machine ? [{machine: h.machine, meterStart: h.meterStart, meterEnd: h.meterEnd}] : [])).concat(machLogsFor(h)).map(function (x) {
@@ -1079,6 +1081,7 @@
   }
   function clockOut() {
     var ck = S.data.clock; if (!ck) return;
+    if (window.E10K.dayForm) return window.E10K.dayForm({clock: ck});   // Spencer 12/15: "Your day"
     hoursForm({id: ck.id, date: ck.date, job: ck.job, start: to24(ck.start), end: nowHM(),
       machines: ck.machine ? [{machine: ck.machine, meterStart: ck.meterStart}] : []});
   }
@@ -1506,6 +1509,8 @@
     if (al) { if (al.getAttribute('data-alerts') === 'on') turnOnAlerts(); else { ls.set('alertsHide', true); render(); } return; }
     var ckb = e.target.closest('[data-clock]');
     if (ckb) return ckb.getAttribute('data-clock') === 'in' ? clockInForm() : clockOut();
+    var dfx = e.target.closest && e.target.closest('[data-dayfix]');
+    if (dfx && window.E10K.dayForm) { e.preventDefault(); return window.E10K.dayForm({fix: dfx.getAttribute('data-dayfix')}); }
     var fg = e.target.closest('[data-flag]');
     if (fg) { S.tab = 'equip'; ls.set('tab', 'equip'); window.scrollTo(0, 0); render(); if (window.E10K.openMachine) window.E10K.openMachine(fg.getAttribute('data-flag')); return; }
     var c = e.target.closest('[data-chip]'); if (c) { S.chip = c.getAttribute('data-chip'); return renderTasks(); }
@@ -1518,7 +1523,7 @@
   });
   $('#fab').onclick = function () {
     if (!S.data) return;
-    if (S.tab === 'hours') return hoursForm();
+    if (S.tab === 'hours') return window.E10K.dayForm ? window.E10K.dayForm({}) : hoursForm();
     if (S.tab === 'walks') return walkForm();
     var ex = EXTRA_TABS.filter(function (x) { return x.k === S.tab; })[0];
     if (ex) return ex.fab();
