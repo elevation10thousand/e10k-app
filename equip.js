@@ -66,6 +66,8 @@
           '<div class="row" style="align-items:baseline"><div class="title grow">' + (FL(m.status) ? FL(m.status).ic + ' ' : '') + esc(m.model) + '</div>' +
           '<div class="sub" style="flex:none">' + (m.hours !== null && m.hours !== undefined ? fmtH(m.hours) + ' hrs' : '') + '</div></div>' +
           (FL(m.status) ? '<div class="eql" style="color:' + FL(m.status).color + ';font-weight:600">' + esc(probTxt) + '</div>' : '') +
+          (probs.some(function (i) { return i.partsIn && i.status !== 'Waiting'; }) ? '<div class="eql" style="color:#7be08a;font-weight:700">\u2705 Parts are in \u2013 ready to fix</div>'
+            : probs.some(function (i) { return i.status === 'Waiting'; }) ? '<div class="eql" style="color:#ffd27a;font-weight:600">\ud83d\udce6 Waiting on parts</div>' : '') +
           '<div class="eql ' + stateCls(m.state) + '">' + esc(shortNext(m)) + '</div></div>';
       });
     }
@@ -119,8 +121,10 @@
             '<div class="grow" data-eqissue="' + esc(i.id) + '" style="cursor:pointer">' +
             '<div style="color:#fff;font-weight:600">' + (FL(i.level) ? FL(i.level).ic + ' ' : '') + esc(i.text) + '</div>' +
             '<div class="sub" style="color:#ccc">' + esc([i.by, i.date].filter(Boolean).join(' ')) +
-            (i.status === 'Waiting' ? ' <b style="color:#ffd27a">\u00b7 \ud83d\udce6 waiting on parts</b>' : '') + '</div></div>' +
-            (A.needPart ? '<button class="btn" style="flex:none;width:auto;padding:8px 12px;font-size:14px;margin:0" data-needpart="' + esc(i.id) + '" data-npm="' + esc(m.key) + '" data-npt="' + esc(i.text) + '">\ud83d\udce6 Part</button>' : '') +
+            (i.status === 'Waiting' ? ' <b style="color:#ffd27a">\u00b7 \ud83d\udce6 waiting on parts' + partsTxt(i) + '</b>' : '') +
+            (i.partsIn && i.status !== 'Waiting' ? ' <b style="color:#7be08a">\u00b7 \u2705 parts are in</b>' : '') + '</div></div>' +
+            (i.status === 'Waiting' && openParts(i).length ? '<button class="btn ok" style="flex:none;width:auto;padding:8px 12px;font-size:14px;margin:0" data-partsin="' + esc(i.id) + '" data-pim="' + esc(m.key) + '">\u2705 Parts in</button>' :
+            A.needPart ? '<button class="btn" style="flex:none;width:auto;padding:8px 12px;font-size:14px;margin:0" data-needpart="' + esc(i.id) + '" data-npm="' + esc(m.key) + '" data-npt="' + esc(i.text) + '">\ud83d\udce6 Part</button>' : '') +
             '</div>'; }).join('') + '</div>'
           : String(m.statusNote || '').split(' | ').map(function (n) { return '<div class="sub" style="color:#ddd">' + esc(n) + '</div>'; }).join('')) +
         '<div class="btns">' + ((m.issues || []).length ? '<button class="btn ok" data-eq="issues">\ud83d\udd27 Fix / update problems</button>'
@@ -226,7 +230,35 @@
     }).join('');
   }
 
+  // ---------- Spencer 12/18: mark a repair's parts in right from the machine ----------
+  function openParts(i) { return (i.parts || []).filter(function (p) { return p.status !== 'Got it'; }); }
+  function partsTxt(i) { var o = openParts(i); return o.length ? ': ' + o.map(function (p) { return p.item + (p.status === 'Ordered' ? ' (ordered)' : ''); }).join(', ') : ''; }
+  function partsInSheet(key, id) {
+    var m = machine(key), i = m && (m.issues || []).filter(function (x) { return x.id === id; })[0]; if (!i) return;
+    var open = openParts(i);
+    A.sheet('<h2>Parts are in?</h2><div class="kv">' + esc(m.model) + ' \u00b7 ' + esc(i.text) + '</div>' +
+      '<div class="sub" style="margin:6px 0">Tap the parts that came in. When they\u2019re all in, the repair goes back on the list and whoever\u2019s on it gets a heads-up.</div>' +
+      '<div class="chips" id="pi-who" style="flex-wrap:wrap">' + open.map(function (p) { return '<button class="chip on" data-pi="' + esc(p.id) + '">' + esc(p.item) + '</button>'; }).join('') + '</div>' +
+      '<div class="btns"><button class="btn" data-act="x">Cancel</button><button class="btn ok" data-act="save">\u2705 Got them</button></div>', function (act) {
+        if (act !== 'save') return A.closeSheet();
+        var ids = Array.prototype.map.call(document.querySelectorAll('#pi-who .chip.on'), function (b) { return b.getAttribute('data-pi'); });
+        if (!ids.length) return A.toast('Tap at least one part');
+        ids.forEach(function (pid) {
+          A.enqueue('supplies.update', {fields: {id: pid, status: 'Got it'}});
+          (i.parts || []).forEach(function (p) { if (p.id === pid) p.status = 'Got it'; });
+        });
+        var all = !openParts(i).length;
+        if (all) { i.partsIn = true; i.status = 'Not Started'; }
+        try { var cached = A.ls.get('supplies', null); if (cached) { cached.forEach(function (x) { if (ids.indexOf(x.id) >= 0) { x.status = 'Got it'; x.gotBy = A.me().name; x.gotDate = A.todayStr(); } }); A.ls.set('supplies', cached); } } catch (x) {}
+        A.closeSheet(); renderMachine(key, true);
+        A.toast(all ? '\u2705 Parts are in \u2013 repair is back on the list' : 'Marked in \u2013 still waiting on the rest');
+      });
+    Array.prototype.forEach.call(document.querySelectorAll('#pi-who [data-pi]'), function (b) { b.onclick = function (e) { e.preventDefault(); e.stopPropagation(); b.classList.toggle('on'); }; });
+  }
+
   document.addEventListener('click', function (e) {
+    var pin = A.S.tab === 'equip' && e.target.closest && e.target.closest('[data-partsin]');
+    if (pin) { e.preventDefault(); e.stopPropagation(); return partsInSheet(pin.getAttribute('data-pim'), pin.getAttribute('data-partsin')); }
     var iss = A.S.tab === 'equip' && e.target.closest && e.target.closest('[data-eqissue]');
     if (iss) { e.preventDefault(); A.openTask(iss.getAttribute('data-eqissue')); }
   });
