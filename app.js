@@ -850,20 +850,34 @@
       }).join('') + '</div>' : '') +
       '<div class="btns"><button class="btn" data-act="sam" style="width:100%">\ud83e\udd16 Tell Sam</button></div>';
   }
+  // 12/24 (Spencer): an email that comes out of this ask can go from Sam (staffe10k, the default) or from Spencer's own
+  // email through Duet. Only a tag on the request text; Sam's Tell Sam job reads it (no backend or Hub change).
+  var SAM_MY_EMAIL_TAG = '[Send from my email via Duet] ';
+  function samAskText(text, fromMine) { return (fromMine ? SAM_MY_EMAIL_TAG : '') + text; }
   function samForm(t) {
+    var mine = me().name === 'Spencer';     // Duet is Spencer's, so only he gets the choice
     sheet('<h2>\ud83e\udd16 Tell Sam</h2><div class="kv">' + esc(t.task) + '</div>' +
       '<textarea id="sam-t" placeholder="Tap the mic: yes, set it up as a job, call it Mosquito Pass Gate"></textarea>' +
+      (mine ? '<div class="sub" style="margin:8px 0 4px">If this is an email, send it from:</div>' +
+        '<div class="chips" id="sam-from" style="flex-wrap:wrap"><button class="chip on" data-from="sam">Sam (staffe10k)</button>' +
+        '<button class="chip" data-from="me">My email (via Duet)</button></div>' : '') +
       '<div class="sub">Sam reads these every couple of minutes, does it, and answers right here with a ping on your phone. Anything that would email or text a client comes back to you as a draft first.</div>' +
       '<div class="btns"><button class="btn" data-act="x">Cancel</button><button class="btn primary" data-act="save">Send to Sam</button></div>',
       function (act) {
         if (act !== 'save') return openTask(t.id);
         var v = $('#sam-t').value.trim(); if (!v) return toast('Say what you want done');
+        v = samAskText(v, !!document.querySelector('#sam-from .chip.on[data-from="me"]'));
         var cid = uid(), m = me();
         S.data.samAsks = (S.data.samAsks || []).concat([{id: 'SR-' + cid, taskId: t.id, text: v, status: 'New', from: m.name}]);
         t.notes = (t.notes ? t.notes + ' | ' : '') + todayStr() + ' ' + m.name + ' \u2192 Sam: ' + v;
         enqueue('sam.ask', {fields: {taskId: t.id, text: v, clientId: cid}});
         save(); render(); openTask(t.id); toast('Sent to Sam');
       });
+    var box = document.getElementById('sam-from');
+    if (box) box.onclick = function (e) {
+      var b = e.target.closest('[data-from]'); if (!b) return; e.stopPropagation();
+      Array.prototype.forEach.call(box.querySelectorAll('.chip'), function (c) { c.classList.toggle('on', c === b); });
+    };
   }
 
   function noteForm(t) {
