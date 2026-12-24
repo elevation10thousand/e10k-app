@@ -34,11 +34,11 @@
     if (A.loadWalks && navigator.onLine) A.loadWalks().then(function () { if (J.open === job) render(); }).catch(function () {});
     if (owner() && !J.fin[job]) A.api('job.fin', {job: job}).then(function (r) { if (r.ok) { J.fin[job] = r.score; if (J.open === job) render(); } }).catch(function () {});
   }
-  function openJob(job) { J.open = job; J.cur = null; J.stageOpen = {}; J.allDays = false; J.allWalks = false; A.navPush && A.navPush(); render(); window.scrollTo(0, 0); loadJob(job); }
+  function openJob(job) { J.fromList = !J.open; J.open = job; J.cur = null; J.stageOpen = {}; J.allDays = false; J.allWalks = false; A.navPush && A.navPush(); render(); window.scrollTo(0, 0); loadJob(job); }
   A.curJob = function () { return A.S.tab === 'jobs' ? J.open : null; };
   A.setJob = function (job) {   // phone back button (app.js popstate)
     if (A.S.tab !== 'jobs' || (job || null) === J.open) return;
-    J.open = job || null; J.cur = null; J.allDays = false; if (job) loadJob(job);
+    J.open = job || null; J.cur = null; J.allDays = false; J.fromList = false; if (job) loadJob(job);
   };
 
   // ---------- list ----------
@@ -354,7 +354,10 @@
     var as = e.target.closest('[data-jaddstep]'); if (as) return addStepSheet(as.getAttribute('data-jaddstep'));
     if (e.target.closest('[data-jaddsec]')) return sectionSheet();
     var t = e.target.closest('[data-jobopen]'); if (t) return openJob(t.getAttribute('data-jobopen'));
-    if (e.target.closest('[data-jobback]')) { history.back(); return; }
+    if (e.target.closest('[data-jobback]')) {   // Spencer 11/24: it sometimes went to My Tasks
+      if (J.fromList && history.state && history.state.job === J.open) { history.back(); return; }
+      J.open = null; J.cur = null; J.fromList = false; window.scrollTo(0, 0); A.navPush && A.navPush(); return render();
+    }
     if (e.target.closest('[data-jobfin]')) { if (A.openJob) A.openJob(J.open); return; }
     if (e.target.closest('[data-jobtask]')) return A.newTask({job: J.open, entity: 'E10K'});
     if (e.target.closest('[data-jalldays]')) { J.allDays = true; return render(); }

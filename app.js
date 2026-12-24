@@ -1502,6 +1502,7 @@
       S.tab = nt; ls.set('tab', S.tab); S.chip = 'All'; S.filter = ''; window.scrollTo(0, 0);
       if (window.E10K.setMachine) window.E10K.setMachine(null);
       if (window.E10K.setInv) window.E10K.setInv(null);
+      if (window.E10K.setJob) window.E10K.setJob(null);   // Jobs tab -> the job list, never a stale job page
       if (!same) navPush(); else try { history.replaceState(navState(), ''); } catch (e) {}
       return render();
     }
