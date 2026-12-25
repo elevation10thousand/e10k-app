@@ -62,7 +62,7 @@
       if (act === 'mail') {
         var l0 = lead(); if (!l0) return A.toast('Pick the lead first');
         return emailForm(l0, t, function (sent) {
-          prompt(t, sent ? {how: 'Email', outcome: 'Emailed: ' + sent.subject} : {});
+          prompt(t, sent ? {how: 'Email', outcome: (sent.duet ? 'Email handed to Duet: ' : 'Emailed: ') + sent.subject} : {});
         });
       }
       if (act === 'nofu') { st.when = 'none'; act = 'save'; }
@@ -156,11 +156,17 @@
       '<label>Subject</label><input id="le-sub" value="' + esc(d.subject) + '">' +
       '<label>Message</label><textarea id="le-body" style="min-height:300px">' + esc(body) + '</textarea>' +
       '<div class="sub" style="margin-top:8px" id="le-how"></div>' +
-      '<div class="btns"><button class="btn" data-act="back">Back</button>' + (A.me().name === 'Spencer' ? '<button class="btn" data-act="mailto">My email</button>' : '') + '<button class="btn ok" data-act="send">Send</button></div>';
+      '<div class="btns"><button class="btn" data-act="back">Back</button>' + (A.me().name === 'Spencer' ? '<button class="btn" data-act="duet">My email</button>' : '') + '<button class="btn ok" data-act="send">Send</button></div>' +
+      (A.me().name === 'Spencer' ? A.GMAIL_LINK : '');
     A.sheet(html, function (act) {
       if (act === 'back') return after ? after(null) : A.closeSheet();
       var to = $('#le-to').value.trim(), sub = $('#le-sub').value.trim(), b = $('#le-body').value;
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+/.test(to)) return A.toast('Enter their email');
+      if (act === 'duet') {       // 12/24: Duet sends it from Spencer's Gmail; Sam logs it on the lead when Duet reports it sent
+        if (!A.sendToDuet('lead', l.id, l.name, to, l.contact || '', sub, b, t ? t.id : '')) return;
+        if (after) after({subject: sub, duet: true}); else A.closeSheet();
+        return;
+      }
       if (act === 'mailto') {
         location.href = 'mailto:' + encodeURIComponent(to).replace(/%2C/g, ',') + '?subject=' + encodeURIComponent(sub) + '&body=' + encodeURIComponent(b);
         return setTimeout(function () { askLogged(l, to, sub, b, after, who); }, 600);
@@ -177,7 +183,8 @@
     });
     function how() {
       $('#le-how').innerHTML = '<b>Send</b>: goes out as ' + esc(snd.name) + ' (the broker); replies and a copy go to ' + esc(snd.reply || 'him') + '.' +
-        (A.me().name === 'Spencer' ? ' <b>My email</b>: opens it in your own email app, then asks if you sent it so it still gets logged.' : '');
+        (A.me().name === 'Spencer' ? ' <b>My email</b>: hands it to Duet; you check it and send it there from your Gmail, and Sam logs exactly what went out on the lead.' +
+          ' <b>Open in Gmail</b>: opens your own email app, then asks if you sent it (logs only the start of it).' : '');
     }
     how();
     var fr = document.getElementById('le-from');

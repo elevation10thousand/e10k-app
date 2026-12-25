@@ -1336,7 +1336,28 @@
     return b + 'Let me know if you have any questions.';
   }
 
+  // 12/24 My email via Duet (Spencer only; Duet is his). The draft goes to Duet as a normal Tell Sam note whose text is
+  // exactly DUET_EXACT_TAG + JSON. Sam's server hands it to Duet with no AI run; Spencer checks and sends it in Duet
+  // from his Gmail, and Sam logs exactly what Duet reports as sent (lead activity / walkthrough sent + full text).
+  var DUET_EXACT_TAG = '[Duet exact] ';
+  function duetHandoffText(kind, ref, job, to, toName, subject, body, task) {
+    var o = {v: 1, kind: kind, ref: String(ref || ''), job: String(job || ''), to: String(to || ''), to_name: String(toName || ''),
+      subject: String(subject || ''), body: String(body || '')};
+    if (task) o.task = String(task);
+    return DUET_EXACT_TAG + JSON.stringify(o);
+  }
+  function sendToDuet(kind, ref, job, to, toName, subject, body, task) {
+    var text = duetHandoffText(kind, ref, job, to, toName, subject, body, task);
+    if (text.length > 45000) { toast('Too long for Duet \u2013 use Open in Gmail instead'); return false; }
+    enqueue('sam.ask', {fields: {text: text, clientId: uid()}});
+    toast('Sent to Duet. Ask Duet: any drafts from Sam?');
+    return true;
+  }
+  var GMAIL_LINK = '<div style="text-align:center;margin-top:6px"><button class="sub" data-act="mailto" style="background:none;border:0;' +
+    'text-decoration:underline;padding:6px;cursor:pointer">Open in Gmail instead (full text not logged)</button></div>';
+
   function walkEmailForm(w) {
+    var duet = me().name === 'Spencer';
     var sig = '\n\n' + me().name + (me().name === 'Spencer' ? ' Thomas' : '') + '\nElevation 10 Thousand';
     var body = walkDraft(w);
     if (body.indexOf('Elevation 10 Thousand') < 0) body += sig;
@@ -1348,12 +1369,18 @@
       '<label>Message <span class="sub">(edit anything)</span></label><textarea id="we-body" style="min-height:300px">' + esc(body) + '</textarea>' +
       (w.photos ? '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="we-att" checked style="width:auto"> Attach the ' + w.photos + ' photo' + (w.photos > 1 ? 's' : '') + '</label>' : '') +
       '<div class="sub" style="margin-top:8px">Send: goes out from Sam\'s email as "Elevation 10 Thousand". You\'re cc\'d and replies come to you. ' +
-      'My email: opens it in your own email app instead (no photos).</div>' +
-      '<div class="btns"><button class="btn" data-act="back">Back</button><button class="btn" data-act="mailto">My email</button><button class="btn ok" data-act="send">Send</button></div>';
+      (duet ? 'My email: hands it to Duet; you check it and send it there from your Gmail, and Sam logs exactly what went out (no photos).</div>' :
+        'My email: opens it in your own email app instead (no photos).</div>') +
+      '<div class="btns"><button class="btn" data-act="back">Back</button><button class="btn" data-act="' + (duet ? 'duet' : 'mailto') + '">My email</button><button class="btn ok" data-act="send">Send</button></div>' +
+      (duet ? GMAIL_LINK : '');
     sheet(html, function (act) {
       if (act === 'back') return walkDetail(w);
       var to = $('#we-to').value.trim(), sub = $('#we-sub').value.trim(), b = $('#we-body').value;
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+/.test(to)) return toast('Enter the client\'s email');
+      if (act === 'duet') {
+        if (sendToDuet('walkthrough', w.id, w.job, to, w.client, sub, b, '')) closeSheet();
+        return;
+      }
       if (act === 'mailto') {
         location.href = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(sub) + '&body=' + encodeURIComponent(b);
         return setTimeout(function () {
@@ -1562,7 +1589,7 @@
 
   window.E10K = {
     $: $, esc: esc, ls: ls, toast: toast, api: api, S: S, enqueue: enqueue, sheet: sheet, closeSheet: closeSheet,
-    shrink: shrink, uid: uid, todayStr: todayStr, usToIso: usToIso, isoToUs: isoToUs, svg: svg, me: me, idb: idb, mach: mach,
+    shrink: shrink, uid: uid, todayStr: todayStr, sendToDuet: sendToDuet, GMAIL_LINK: GMAIL_LINK, usToIso: usToIso, isoToUs: isoToUs, svg: svg, me: me, idb: idb, mach: mach,
     options: options, to12: to12, nowHM: nowHM, sinceTxt: sinceTxt, flush: flush, syncBadge: syncBadge,
     seenBadge: seenBadge, jobPicker: jobPicker, authInfo: function () { return {api: API, token: TOKEN}; }, addTab: function (t) { if (t.first) EXTRA_TABS.unshift(t); else EXTRA_TABS.push(t); }, openTask: function (id) { openTask(id); }, newTask: function (preset) { taskForm(null, preset); }, walkForm: function (job) { walkForm(job); }, walkDetail: function (w) { walkDetail(w); },
     loadWalks: function () { return api('walk.list').then(function (r) { if (r.ok && !S.walks.some(function (w) { return w.pending; })) { S.walks = r.walks; save(); } return S.walks; }); }, taskCard: function (t) { return taskCard(t); }, save: save, render: render, renderFlags: renderFlags, shortD: shortD, FLAGS: FLAGS, navPush: navPush
